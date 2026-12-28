@@ -1,0 +1,88 @@
+diff --git a/localization/mcl/srrg_utils/pf_library/pf_utils.py b/localization/mcl/srrg_utils/pf_library/pf_utils.py
+index adcdb7e..9cb6071 100644
+--- a/localization/mcl/srrg_utils/pf_library/pf_utils.py
++++ b/localization/mcl/srrg_utils/pf_library/pf_utils.py
+@@ -3,8 +3,8 @@ from pf_library.pybind import pf_library_pybind
+ 
+ 
+ class PfUtils:
+-    def __init__(self):
+-        self.utils_provider = pf_library_pybind._MotionModelAndResampling()
++    def __init__(self, seed=0):
++        self.utils_provider = pf_library_pybind._MotionModelAndResampling(seed)
+ 
+     def motion_model(self, particles: np.ndarray, control: np.ndarray):
+         _positions = pf_library_pybind._Vector4dVector(particles)
+diff --git a/localization/mcl/srrg_utils/pf_library/pybind/pf_library.cpp b/localization/mcl/srrg_utils/pf_library/pybind/pf_library.cpp
+index 78301d5..3e44428 100644
+--- a/localization/mcl/srrg_utils/pf_library/pybind/pf_library.cpp
++++ b/localization/mcl/srrg_utils/pf_library/pybind/pf_library.cpp
+@@ -2,7 +2,7 @@
+ #include <iostream>
+ 
+ namespace pf_library {
+-MotionModelAndResample::MotionModelAndResample() : rd(), gen(rd()) {
++MotionModelAndResample::MotionModelAndResample(unsigned int seed) : gen(seed) {
+   _noise_coeffs << 0.01, 0.0005, 0.0002, 0.0005, 0.0001, 0.0001, 0.001, 0.00001,
+       0.05;
+ }
+diff --git a/localization/mcl/srrg_utils/pf_library/pybind/pf_library.h b/localization/mcl/srrg_utils/pf_library/pybind/pf_library.h
+index 443bf65..78a6ce2 100644
+--- a/localization/mcl/srrg_utils/pf_library/pybind/pf_library.h
++++ b/localization/mcl/srrg_utils/pf_library/pybind/pf_library.h
+@@ -8,7 +8,7 @@ using Vector4dVector = std::vector<Vector4d>;
+ namespace pf_library {
+ class MotionModelAndResample {
+ public:
+-  MotionModelAndResample();
++  explicit MotionModelAndResample(unsigned int seed);
+ 
+   Vector4dVector predict(const Vector4dVector &particles_positions,
+                          const Vector3d &control);
+@@ -19,7 +19,6 @@ protected:
+   Matrix3d _noise_coeffs;
+   Vector3d t2v(const Isometry2d &T);
+   Isometry2d v2t(const Vector3d &v);
+-  std::random_device rd;
+   std::mt19937 gen;
+   std::normal_distribution<double> normal_distribution_;
+ };
+diff --git a/localization/mcl/srrg_utils/pf_library/pybind/pf_library_pybind.cpp b/localization/mcl/srrg_utils/pf_library/pybind/pf_library_pybind.cpp
+index 3e7c17f..ab6d80a 100644
+--- a/localization/mcl/srrg_utils/pf_library/pybind/pf_library_pybind.cpp
++++ b/localization/mcl/srrg_utils/pf_library/pybind/pf_library_pybind.cpp
+@@ -20,7 +20,7 @@ PYBIND11_MODULE(pf_library_pybind, m) {
+ 
+   py::class_<MotionModelAndResample> pf(m, "_MotionModelAndResampling",
+                                         "Don't use this");
+-  pf.def(py::init<>())
++  pf.def(py::init<unsigned int>())
+       .def("_predict", &MotionModelAndResample::predict, "particles"_a,
+            "control"_a)
+       .def("_resample_uniform", &MotionModelAndResample::resample_uniform,
+diff --git a/mapping/map.py b/mapping/map.py
+index 227cfe1..0842ab4 100644
+--- a/mapping/map.py
++++ b/mapping/map.py
+@@ -251,7 +251,7 @@ class MapRepresentation:
+         print(f"Model and optimizer saved to {path}")
+ 
+     def load(self, path):
+-        state_dict = torch.load(path, weights_only=False)
++        state_dict = torch.load(path, map_location=self.device, weights_only=False)
+         self.model.load_state_dict(state_dict['model_state_dict'])
+         self.optimizer.load_state_dict(state_dict['optimizer_state_dict'])
+         print(f"Model and optimizer loaded from {path}")
+diff --git a/run_localization.py b/run_localization.py
+index e10409c..d402e5d 100644
+--- a/run_localization.py
++++ b/run_localization.py
+@@ -114,7 +114,7 @@ if __name__ == '__main__':
+ 
+     # generate odom commands
+     commands = gen_commands_srrg(odoms)
+-    srrg_utils = PfUtils()
++    srrg_utils = PfUtils(args.seed)
+ 
+     # initialize a visualizer
+     if visualize:
